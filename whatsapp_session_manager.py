@@ -38,8 +38,9 @@ class WhatsAppSessionManager:
         options.add_argument("--disable-plugins")
         options.add_argument("--disable-images")
         options.add_argument("--disable-javascript")
-        options.add_argument("--window-size=1200,800")
+        options.add_argument("--window-size=1920,1080")
         
+        # Headless mode - runs browser in background without UI
         if headless:
             options.add_argument("--headless")
         

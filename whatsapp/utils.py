@@ -2,7 +2,9 @@
 Utility functions for WhatsApp number checking
 """
 import os
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
+from datetime import datetime
+import pandas as pd
 
 def read_numbers_from_file(file_path: str) -> List[str]:
     """
@@ -53,9 +55,27 @@ def get_all_number_files(directory: str = "C:/num") -> List[str]:
     
     return txt_files
 
+def save_results_to_excel(results: List[Dict[str, Any]], output_file: str = "C:/num/results.xlsx") -> None:
+    """
+    Save checking results to an Excel file with the specified format.
+    
+    Args:
+        results (List[Dict]): List of dictionaries with result data
+        output_file (str): Path to output Excel file
+    """
+    try:
+        # Create DataFrame
+        df = pd.DataFrame(results)
+        
+        # Save to Excel
+        df.to_excel(output_file, index=False)
+        print(f"[INFO] Results saved to Excel file: {output_file}")
+    except Exception as e:
+        print(f"[ERROR] Error saving results to Excel: {e}")
+
 def save_results(results: dict, output_file: str = "C:/num/results.txt") -> None:
     """
-    Save checking results to a file.
+    Save checking results to a file with enhanced formatting.
     
     Args:
         results (dict): Dictionary with numbers as keys and True/False as values
@@ -63,8 +83,10 @@ def save_results(results: dict, output_file: str = "C:/num/results.txt") -> None
     """
     try:
         with open(output_file, 'w', encoding='utf-8') as file:
-            file.write("WhatsApp Number Check Results\n")
-            file.write("=" * 40 + "\n\n")
+            file.write("WhatsApp Number Verification Results\n")
+            file.write("=" * 50 + "\n")
+            file.write(f"Generated on: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+            file.write("=" * 50 + "\n\n")
             
             registered = []
             not_registered = []
@@ -86,9 +108,14 @@ def save_results(results: dict, output_file: str = "C:/num/results.txt") -> None
                 file.write(f"✗ {number}\n")
             
             file.write(f"\nSUMMARY:\n")
-            file.write(f"Total checked: {len(results)}\n")
+            file.write("-" * 30 + "\n")
+            file.write(f"Total numbers checked: {len(results)}\n")
             file.write(f"Registered: {len(registered)}\n")
             file.write(f"Not registered: {len(not_registered)}\n")
+            if len(results) > 0:
+                success_rate = (len(registered) / len(results)) * 100
+                file.write(f"Success rate: {success_rate:.2f}%\n")
+            file.write(f"Generated on: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
         
         print(f"[INFO] Results saved to {output_file}")
     except Exception as e:

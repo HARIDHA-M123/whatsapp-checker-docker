@@ -10,6 +10,8 @@ from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.common.exceptions import TimeoutException, NoSuchElementException
 import time
+from datetime import datetime
+from typing import Dict, Any, List
 
 class WhatsAppChecker:
     def __init__(self, session_name="whatsapp_checker"):
@@ -17,12 +19,12 @@ class WhatsAppChecker:
         self.driver = None
         self.is_logged_in = False
     
-    def start_session(self):
+    def start_session(self, headless=False):
         """Start WhatsApp session"""
         print(f"[INFO] Starting WhatsApp session...")
         
-        # Create driver
-        self.driver = self.session_manager.create_driver()
+        # Create driver with optional headless mode
+        self.driver = self.session_manager.create_driver(headless=headless)
         if not self.driver:
             print("[ERROR] Failed to create driver")
             return False
@@ -74,17 +76,50 @@ class WhatsAppChecker:
         """Check if phone number is registered on WhatsApp"""
         if not self.is_logged_in:
             print("[ERROR] Session not started")
-            return False
+            return self._create_error_result(phone_number, "Session not started")
+        
+        start_time = time.time()
+        checked_at = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
         
         try:
             print(f"[INFO] Checking {phone_number}...")
             
             # Navigate to new contact
-            return self._check_registration_status(phone_number)
+            result = self._check_registration_status(phone_number)
+            
+            # Add timing information
+            end_time = time.time()
+            result['response_time'] = round(end_time - start_time, 2)
+            result['checked_at'] = checked_at
+            
+            return result
             
         except Exception as e:
             print(f"[ERROR] Failed to check {phone_number}: {e}")
-            return False
+            end_time = time.time()
+            return {
+                "phone_number": phone_number,
+                "status": "ERROR",
+                "whatsapp_status": "UNKNOWN",
+                "accuracy": "LOW",
+                "message": str(e),
+                "checked_at": checked_at,
+                "response_time": round(end_time - start_time, 2),
+                "is_registered": False
+            }
+    
+    def _create_error_result(self, phone_number: str, message: str) -> Dict[str, Any]:
+        """Create a standardized error result"""
+        return {
+            "phone_number": phone_number,
+            "status": "ERROR",
+            "whatsapp_status": "UNKNOWN",
+            "accuracy": "LOW",
+            "message": message,
+            "checked_at": datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+            "response_time": 0,
+            "is_registered": False
+        }
     
     def _check_registration_status(self, number):
         """Core registration checking logic"""
@@ -109,6 +144,7 @@ class WhatsAppChecker:
             
             # Analyze result
             result = self._analyze_registration_result()
+            result['phone_number'] = number
             
             # Close dialog
             self._close_dialogs()
@@ -118,7 +154,13 @@ class WhatsAppChecker:
         except Exception as e:
             print(f"[ERROR] Registration check failed: {e}")
             self._close_dialogs()
-            return False
+            return {
+                "status": "ERROR",
+                "whatsapp_status": "UNKNOWN",
+                "accuracy": "LOW",
+                "message": str(e),
+                "is_registered": False
+            }
     
     def _analyze_registration_result(self):
         """Analyze WhatsApp registration status"""
@@ -135,25 +177,50 @@ class WhatsAppChecker:
             
             for error_msg in error_messages:
                 if error_msg.lower() in page_source:
-                    print(f"[DEBUG] NOT REGISTERED - Error: {error_msg}")
-                    return False
+                    return {
+                        "status": "VALID",
+                        "whatsapp_status": "NOT REGISTERED",
+                        "accuracy": "HIGH",
+                        "message": error_msg,
+                        "is_registered": False
+                    }
             
             # Check next button status
             try:
                 next_button = self.driver.find_element(By.CSS_SELECTOR, '[data-testid="forward-btn"]')
                 if next_button and next_button.is_enabled():
-                    print("[DEBUG] REGISTERED - Next button enabled")
-                    return True
+                    return {
+                        "status": "VALID",
+                        "whatsapp_status": "REGISTERED",
+                        "accuracy": "HIGH",
+                        "message": "Next button enabled - number is registered",
+                        "is_registered": True
+                    }
                 else:
-                    print("[DEBUG] NOT REGISTERED - Next button disabled")
-                    return False
+                    return {
+                        "status": "VALID",
+                        "whatsapp_status": "NOT REGISTERED",
+                        "accuracy": "MEDIUM",
+                        "message": "Next button disabled - number not registered",
+                        "is_registered": False
+                    }
             except NoSuchElementException:
-                print("[DEBUG] NOT REGISTERED - No next button")
-                return False
+                return {
+                    "status": "VALID",
+                    "whatsapp_status": "NOT REGISTERED",
+                    "accuracy": "LOW",
+                    "message": "No next button found - number likely not registered",
+                    "is_registered": False
+                }
                 
         except Exception as e:
-            print(f"[ERROR] Analysis failed: {e}")
-            return False
+            return {
+                "status": "ERROR",
+                "whatsapp_status": "UNKNOWN",
+                "accuracy": "LOW",
+                "message": f"Analysis failed: {e}",
+                "is_registered": False
+            }
     
     def _close_dialogs(self):
         """Close any open dialogs"""
@@ -179,7 +246,7 @@ class WhatsAppChecker:
     
     def check_multiple_numbers(self, numbers):
         """Check multiple phone numbers"""
-        results = {}
+        results = []
         
         if not self.is_logged_in:
             print("[ERROR] Session not started")
@@ -188,12 +255,23 @@ class WhatsAppChecker:
         for number in numbers:
             try:
                 result = self.check_number(number)
-                results[number] = result
-                print(f"[RESULT] {number}: {'REGISTERED' if result else 'NOT REGISTERED'}")
+                results.append(result)
+                status = "REGISTERED" if result['is_registered'] else "NOT REGISTERED"
+                print(f"[RESULT] {number}: {status}")
                 time.sleep(3)  # Delay between checks
             except Exception as e:
                 print(f"[ERROR] Failed to check {number}: {e}")
-                results[number] = False
+                error_result = {
+                    "phone_number": number,
+                    "status": "ERROR",
+                    "whatsapp_status": "UNKNOWN",
+                    "accuracy": "LOW",
+                    "message": str(e),
+                    "checked_at": datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                    "response_time": 0,
+                    "is_registered": False
+                }
+                results.append(error_result)
         
         return results
     
@@ -208,12 +286,22 @@ class WhatsAppChecker:
             print(f"[ERROR] Error closing session: {e}")
 
 # Convenience functions
-def check_single_number(phone_number, session_name="default"):
+def check_single_number(phone_number, session_name="default", headless=False):
     """Quick function to check a single number"""
     checker = WhatsAppChecker(session_name)
     
-    if not checker.start_session():
-        return False
+    if not checker.start_session(headless=headless):
+        error_result = {
+            "phone_number": phone_number,
+            "status": "ERROR",
+            "whatsapp_status": "UNKNOWN",
+            "accuracy": "LOW",
+            "message": "Failed to start session",
+            "checked_at": datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+            "response_time": 0,
+            "is_registered": False
+        }
+        return error_result
     
     try:
         result = checker.check_number(phone_number)
@@ -221,12 +309,12 @@ def check_single_number(phone_number, session_name="default"):
     finally:
         checker.close_session()
 
-def check_multiple_numbers(phone_numbers, session_name="default"):
+def check_multiple_numbers(phone_numbers, session_name="default", headless=False):
     """Quick function to check multiple numbers"""
     checker = WhatsAppChecker(session_name)
     
-    if not checker.start_session():
-        return {}
+    if not checker.start_session(headless=headless):
+        return []
     
     try:
         results = checker.check_multiple_numbers(phone_numbers)
@@ -238,4 +326,4 @@ if __name__ == "__main__":
     # Example usage
     test_number = "+1234567890"
     result = check_single_number(test_number)
-    print(f"Final result for {test_number}: {'REGISTERED' if result else 'NOT REGISTERED'}")
+    print(f"Final result for {result['phone_number']}: {result['whatsapp_status']}")

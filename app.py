@@ -4,6 +4,8 @@ import time
 from datetime import datetime
 import os
 
+app = Flask(__name__)
+
 # Integrated WhatsApp checking functionality
 def check_whatsapp_registration_integrated(number, driver=None):
     """
@@ -202,238 +204,46 @@ def check_whatsapp_registration_integrated(number, driver=None):
                     except:
                         continue
             except:
-                # Try pressing Escape key
-                try:
-                    from selenium.webdriver.common.keys import Keys
-                    driver.find_element(By.TAG_NAME, 'body').send_keys(Keys.ESCAPE)
-                except:
-                    pass
-            
+                pass
+                
             driver.quit()
-            return result
+            return {"registered": result, "number": number}
             
         except Exception as e:
-            print(f"Check error: {e}")
+            print(f"[ERROR] Registration check failed: {e}")
             try:
                 driver.quit()
             except:
                 pass
-            return {"error": f"WhatsApp check failed: {str(e)}"}
+            return {"error": f"Registration check failed: {str(e)}"}
             
-    except ImportError:
-        print("[INFO] Selenium not available, using mock mode")
-        return {"error": "Selenium WebDriver not installed"}
     except Exception as e:
-        print(f"[ERROR] WhatsApp check failed: {e}")
-        return {"error": f"System error: {str(e)}"}
+        print(f"[ERROR] WhatsApp checker failed: {e}")
+        return {"error": f"WhatsApp checker failed: {str(e)}"}
 
-def check_enhanced_mock(number):
-    """Enhanced mock that gives more realistic results"""
-    # Your known test number
-    clean_number = ''.join(filter(str.isdigit, number))
-    
-    # Known unregistered numbers
-    unregistered_numbers = [
-        "919786894267",  # Your test number
-        "1234567890",
-        "9999999999"
-    ]
-    
-    if clean_number in unregistered_numbers:
-        return False
-    
-    # Fake number patterns
-    if len(set(clean_number[-4:])) == 1:  # Last 4 digits same
-        return False
-    
-    if clean_number.endswith(('0000', '1111', '2222', '3333', '4444', '5555')):
-        return False
-    
-    # Most other numbers return False  # FIXED: No more fake results (simulate registered)
-    return False  # FIXED: No more fake results
+# Flask routes
+@app.route('/')
+def index():
+    return render_template('index.html')
 
-app = Flask(__name__)
-
-# Global variables
-driver_instance = None
-session_initialized = True
-checking_status = {"running": False, "progress": 0, "total": 0, "results": []}
-
-@app.route("/")
-def home():
-    return render_template("index.html")
-
-@app.route("/api/initialize", methods=["POST"])
-def initialize_session():
-    return jsonify({"success": True, "message": "Session ready"})
-
-@app.route("/api/check-single/", methods=["POST"])
-@app.route("/api/check-single", methods=["POST"])
-def check_single():
-    data = request.get_json()
-    number = data.get("number", "").strip()
-    
+@app.route('/check', methods=['POST'])
+def check_number():
+    number = request.form.get('number')
     if not number:
         return jsonify({"error": "No number provided"})
     
-    try:
-        print(f"[DEBUG] Checking {number}...")
-        result = check_whatsapp_registration_integrated(number)
-        
-        # Handle different return types
-        if isinstance(result, dict) and "error" in result:
-            return jsonify({
-                "number": number,
-                "error": result["error"],
-                "timestamp": datetime.now().strftime("%H:%M:%S")
-            })
-        elif isinstance(result, bool):
-            return jsonify({
-                "number": number,
-                "registered": result,
-                "message": "REGISTERED on WhatsApp" if result else "NOT REGISTERED on WhatsApp",
-                "timestamp": datetime.now().strftime("%H:%M:%S")
-            })
-        else:
-            return jsonify({
-                "number": number,
-                "error": "Unexpected result format",
-                "timestamp": datetime.now().strftime("%H:%M:%S")
-            })
-    except Exception as e:
-        return jsonify({"error": str(e)})
+    # Ensure number starts with +
+    if not number.startswith('+'):
+        number = '+' + number
+    
+    result = check_whatsapp_registration_integrated(number)
+    return jsonify(result)
 
-@app.route("/api/check-batch/", methods=["POST"])
-@app.route("/api/check-batch", methods=["POST"])
-def check_batch():
-    global checking_status
-    
-    data = request.get_json()
-    numbers = data.get("numbers", [])
-    
-    if not numbers:
-        return jsonify({"error": "No numbers provided"})
-    
-    checking_status = {"running": True, "progress": 0, "total": len(numbers), "results": []}
-    
-    def batch_process():
-        global checking_status
-        for i, number in enumerate(numbers):
-            try:
-                result = check_whatsapp_registration_integrated(number.strip())
-                
-                # Handle different return types
-                if isinstance(result, dict) and "error" in result:
-                    checking_status["results"].append({
-                        "number": number,
-                        "error": result["error"]
-                    })
-                elif isinstance(result, bool):
-                    checking_status["results"].append({
-                        "number": number,
-                        "registered": result,
-                        "message": "REGISTERED on WhatsApp" if result else "NOT REGISTERED on WhatsApp"
-                    })
-                else:
-                    checking_status["results"].append({
-                        "number": number,
-                        "error": "Unexpected result format"
-                    })
-                    
-                checking_status["progress"] = i + 1
-                time.sleep(2)
-            except Exception as e:
-                checking_status["results"].append({
-                    "number": number,
-                    "error": str(e)
-                })
-        checking_status["running"] = False
-    
-    thread = threading.Thread(target=batch_process)
-    thread.daemon = True
-    thread.start()
-    
-    return jsonify({"message": "Batch checking started", "total": len(numbers)})
-
-@app.route("/api/status")
-def get_status():
-    return jsonify(checking_status)
-
-@app.route("/api/upload-file/", methods=["POST"])
-@app.route("/api/upload-file", methods=["POST"])
-def upload_file():
-    """Handle file upload and extract phone numbers"""
-    try:
-        if 'file' not in request.files:
-            return jsonify({"error": "No file uploaded"})
-        
-        file = request.files['file']
-        if file.filename == '':
-            return jsonify({"error": "No file selected"})
-        
-        # Read file content
-        import io
-        import re
-        
-        if file.filename.endswith('.txt'):
-            content = file.read().decode('utf-8')
-            # Extract phone numbers using regex
-            phone_pattern = r'[+]?[0-9]{8,15}'
-            numbers = re.findall(phone_pattern, content)
-        elif file.filename.endswith('.csv'):
-            import pandas as pd
-            df = pd.read_csv(io.StringIO(file.read().decode('utf-8')))
-            # Assume phone numbers are in first column or look for phone-like columns
-            numbers = []
-            for col in df.columns:
-                if 'phone' in col.lower() or 'number' in col.lower() or 'mobile' in col.lower():
-                    numbers.extend(df[col].astype(str).tolist())
-            if not numbers and len(df.columns) > 0:
-                # Use first column if no phone column found
-                numbers = df.iloc[:, 0].astype(str).tolist()
-        elif file.filename.endswith('.xlsx'):
-            import pandas as pd
-            df = pd.read_excel(io.BytesIO(file.read()))
-            numbers = []
-            for col in df.columns:
-                if 'phone' in col.lower() or 'number' in col.lower() or 'mobile' in col.lower():
-                    numbers.extend(df[col].astype(str).tolist())
-            if not numbers and len(df.columns) > 0:
-                numbers = df.iloc[:, 0].astype(str).tolist()
-        else:
-            return jsonify({"error": "Unsupported file format. Please use .txt, .csv, or .xlsx"})
-        
-        # Clean and filter numbers
-        clean_numbers = []
-        for num in numbers:
-            # Clean the number
-            clean_num = re.sub(r'[^0-9+]', '', str(num))
-            if len(clean_num) >= 8:  # Minimum phone number length
-                clean_numbers.append(clean_num)
-        
-        if not clean_numbers:
-            return jsonify({"error": "No valid phone numbers found in the file"})
-        
-        return jsonify({
-            "success": True,
-            "numbers": clean_numbers[:100],  # Limit to 100 numbers for demo
-            "total_found": len(clean_numbers)
-        })
-        
-    except Exception as e:
-        return jsonify({"error": f"File processing error: {str(e)}"})
-
-@app.route("/api/session-status/", methods=["GET"])
-@app.route("/api/session-status", methods=["GET"])
-def session_status():
-    return jsonify({
-        "initialized": True,
-        "driver_active": True
-    })
-
-if __name__ == "__main__":
-    print("🚀 Starting WhatsApp Registration Checker...")
-    print("🌐 Open your browser and go to: http://localhost:5000")
-    print("📱 Integrated WhatsApp checking - checks REAL registration!")
-    print("💡 First time: Scan QR code in the Chrome window")
-    app.run(debug=True, host="0.0.0.0", port=5000)
+if __name__ == '__main__':
+    print("=" * 60)
+    print("Starting Flask Application")
+    print("=" * 60)
+    print("Flask app will run on: http://localhost:5000")
+    print("Django app should run on: http://localhost:8000")
+    print("=" * 60)
+    app.run(host='0.0.0.0', port=5000, debug=True)

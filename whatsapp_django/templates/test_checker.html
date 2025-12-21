@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WhatsApp Checker Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .form-group {
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        input[type="text"] {
+            width: 100%;
+            padding: 12px;
+            border: 2px solid #ddd;
+            border-radius: 5px;
+            font-size: 16px;
+        }
+        button {
+            background: #25D366;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 5px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            width: 100%;
+        }
+        button:hover {
+            background: #128C7E;
+        }
+        button:disabled {
+            background: #cccccc;
+            cursor: not-allowed;
+        }
+        .result {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 5px;
+            display: none;
+        }
+        .result.success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .result.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .result.loading {
+            background: #cce5ff;
+            color: #004085;
+            border: 1px solid #b3d9ff;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>WhatsApp Checker Test</h1>
+        <p>Enter a phone number to test WhatsApp registration checking</p>
+        
+        <div class="form-group">
+            <label for="phone-number">Phone Number (with country code)</label>
+            <input type="text" id="phone-number" placeholder="e.g., +1234567890" value="+919585914263">
+        </div>
+        
+        <button id="check-btn">CHECK REGISTRATION</button>
+        
+        <div id="result" class="result"></div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const checkBtn = document.getElementById('check-btn');
+            const phoneInput = document.getElementById('phone-number');
+            const resultDiv = document.getElementById('result');
+            
+            checkBtn.addEventListener('click', function() {
+                const number = phoneInput.value.trim();
+                
+                if (!number) {
+                    showResult('Please enter a phone number', 'error');
+                    return;
+                }
+                
+                // Show loading state
+                this.textContent = 'Checking...';
+                this.disabled = true;
+                showResult('🔄 Checking ' + number + '... Please wait and watch the browser window', 'loading');
+                
+                // Make API request
+                fetch('/api/check-single/', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ number: number })
+                })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.registered !== undefined) {
+                        const emoji = data.registered ? '✅' : '❌';
+                        const status = data.registered ? 'REGISTERED' : 'NOT REGISTERED';
+                        const statusClass = data.registered ? 'success' : 'error';
+                        
+                        showResult(emoji + ' ' + data.number + ' is ' + status + ' on WhatsApp', statusClass);
+                    } else if (data.error) {
+                        showResult('❌ Error: ' + data.error, 'error');
+                    } else {
+                        showResult('❌ Unexpected response format', 'error');
+                    }
+                })
+                .catch(error => {
+                    console.error('Request failed:', error);
+                    showResult('❌ Request failed: ' + error.message, 'error');
+                })
+                .finally(() => {
+                    // Reset button
+                    this.textContent = 'CHECK REGISTRATION';
+                    this.disabled = false;
+                });
+            });
+            
+            function showResult(message, type) {
+                resultDiv.className = 'result ' + type;
+                resultDiv.innerHTML = message;
+                resultDiv.style.display = 'block';
+            }
+        });
+    </script>
+</body>
+</html>
